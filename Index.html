@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>COJELD - Gestion des présences avec photos</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: linear-gradient(to bottom, #e0f7fa, #ffffff);
+  padding: 10px;
+  margin: 0;
+}
+.container {
+  max-width: 750px;
+  margin: auto;
+  background: #ffffff;
+  padding: 20px;
+  border-radius: 15px;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+  margin-bottom: 20px;
+}
+h2, h3 { text-align: center; color: #00796b; margin-bottom: 10px; }
+input, select, button { width: 100%; padding: 12px; margin: 6px 0; border-radius: 10px; border: 1px solid #b2dfdb; font-size: 16px; transition:0.3s; box-sizing:border-box;}
+input:focus, select:focus { border-color:#00796b; outline:none;}
+button { background: #00796b; color:white; border:none; cursor:pointer; font-weight:bold; transition:0.3s;}
+button:hover { background: #004d40; }
+table { width: 100%; border-collapse: collapse; margin-top: 15px; font-size: 14px; }
+th, td { border: 1px solid #b2dfdb; padding: 8px; text-align: center; }
+th { background: #00796b; color:white; }
+.present {background-color:#a5d6a7;font-weight:bold;}
+.absent {background-color:#ef9a9a;font-weight:bold;}
+.limoge {background-color:#9e9e9e;color:white;font-weight:bold;}
+tr:hover {background-color: rgba(0,0,0,0.05); transition:0.3s;}
+.section {background:#e0f2f1; padding:15px; border-radius:12px; box-shadow:0 4px 12px rgba(0,0,0,0.1); margin-bottom:20px;}
+#historique table th { background:#004d40; }
+#historique h4 { color:#00796b; margin-bottom:10px; }
+img.mini { width:40px; height:40px; border-radius:50%; object-fit:cover; transition:0.3s; }
+img.mini:hover { transform: scale(1.2); }
+/* Responsive */
+@media (max-width:500px){ th,td{font-size:12px;padding:6px;} input,button,select{font-size:14px;padding:10px;} img.mini{width:30px;height:30px;} }
+</style>
+</head>
+<body>
+
+<div class="container section">
+<h2>COJELD - GESTION DE PRÉSENCE DES MEMBRES DU GROUPE </h2>
+<h3>Ajouter un membre</h3>
+<input type="text" id="nom_membre" placeholder="Nom et prénom">
+<input type="file" id="photo_membre" accept="image/*" capture="environment" style="display:block;">
+<button onclick="ajouterMembre()">Ajouter membre</button>
+</div>
+
+<div class="container section">
+<h3>Choisir la date du jour </h3>
+<input type="date" id="date_pres" value="">
+<button onclick="marquerPresence()">Lancer pour aujourd'hui</button>
+</div>
+
+<div class="container section">
+<h3>Tableau des membres</h3>
+<table id="tableau">
+<tr>
+<th>Photo</th>
+<th>Nom</th>
+<th>Présences/Absences</th>
+<th>Nombre d'absences</th>
+<th>Statut</th>
+<th>Actions</th>
+</tr>
+</table>
+</div>
+
+<div class="container section">
+<h3>Consulter l'historique d'un membre</h3>
+<select id="membre_consult">
+<option value="">-- Choisir un membre --</option>
+</select>
+<button onclick="consulterHistorique()">Voir l'historique</button>
+<div id="historique"></div>
+</div>
+
+<script>
+// Données locales
+let membres = JSON.parse(localStorage.getItem("cojeld_membres")) || [];
+let presences = JSON.parse(localStorage.getItem("cojeld_presences")) || {};
+let absencesCount = JSON.parse(localStorage.getItem("cojeld_absences")) || {};
+let photos = JSON.parse(localStorage.getItem("cojeld_photos")) || {};
+
+// Ajouter membre avec photo
+function ajouterMembre(){
+  let nom = document.getElementById("nom_membre").value.trim();
+  let file = document.getElementById("photo_membre").files[0];
+  if(nom=="" || membres.includes(nom)){ 
+    alert(nom=="" ? "Entrez un nom!" : "Ce membre existe déjà!"); 
+    return; 
+  }
+  if(!file){ alert("Veuillez prendre ou choisir une photo"); return; }
+  let reader = new FileReader();
+  reader.onload = function(e){
+    let photoBase64 = e.target.result;
+    membres.push(nom);
+    presences[nom] = presences[nom] || {};
+    absencesCount[nom] = absencesCount[nom] || 0;
+    photos[nom] = photoBase64;
+    sauvegarder();
+    document.getElementById("nom_membre").value="";
+    document.getElementById("photo_membre").value="";
+    afficherTableau();
+    actualiserDropdownConsult();
+  };
+  reader.readAsDataURL(file);
+}
+
+// Marquer présence
+function marquerPresence(){
+  let date = document.getElementById("date_pres").value;
+  if(!date){ alert("Choisir une date!"); return; }
+  membres.forEach(nom=>{
+    if(!presences[nom]) presences[nom] = {};
+    if(!presences[nom][date]) presences[nom][date] = "";
+  });
+  afficherTableau();
+}
+
+// Changer statut
+function changerStatut(nom, date, valeur){
+  presences[nom][date] = valeur;
+  let count = 0;
+  Object.values(presences[nom]).forEach(s=>{ if(s=="Absent") count++; });
+  absencesCount[nom] = count;
+  if(absencesCount[nom]>=30){ alert(`${nom} est limogé pour avoir dépassé 30 absences.`); }
+  sauvegarder();
+  afficherTableau();
+}
+
+// Modifier nom
+function modifierNom(oldNom){
+  let nouveau = prompt("Modifier le nom:", oldNom);
+  if(!nouveau || nouveau.trim()=="" || membres.includes(nouveau.trim())) return;
+  nouveau = nouveau.trim();
+  let index = membres.indexOf(oldNom);
+  membres[index] = nouveau;
+  presences[nouveau] = presences[oldNom]; delete presences[oldNom];
+  absencesCount[nouveau] = absencesCount[oldNom]; delete absencesCount[oldNom];
+  photos[nouveau] = photos[oldNom]; delete photos[oldNom];
+  sauvegarder();
+  afficherTableau();
+  actualiserDropdownConsult();
+}
+
+// Supprimer membre
+function supprimerMembre(nom){
+  if(!confirm(`Supprimer ${nom} ?`)) return;
+  membres = membres.filter(m=>m!=nom);
+  delete presences[nom];
+  delete absencesCount[nom];
+  delete photos[nom];
+  sauvegarder();
+  afficherTableau();
+  actualiserDropdownConsult();
+}
+
+// Sauvegarder
+function sauvegarder(){
+  localStorage.setItem("cojeld_membres", JSON.stringify(membres));
+  localStorage.setItem("cojeld_presences", JSON.stringify(presences));
+  localStorage.setItem("cojeld_absences", JSON.stringify(absencesCount));
+  localStorage.setItem("cojeld_photos", JSON.stringify(photos));
+}
+
+// Afficher tableau
+function afficherTableau(){
+  let table = document.getElementById("tableau");
+  table.innerHTML = `
+<tr>
+<th>Photo</th><th>Nom</th><th>Présences/Absences</th><th>Nombre d'absences</th><th>Statut</th><th>Actions</th>
+</tr>`;
+  let date = document.getElementById("date_pres").value;
+  membres.forEach(nom=>{
+    let statut = presences[nom] && presences[nom][date] ? presences[nom][date] : "";
+    let classe = statut=="Présent" ? "present" : statut=="Absent" ? "absent" : "";
+    let statutGroupe = absencesCount[nom]>=30 ? "Limogé" : "Actif";
+    let rowClass = absencesCount[nom]>=30 ? "limoge" : classe;
+    table.innerHTML += `
+<tr class="${rowClass}">
+<td><img class="mini" src="${photos[nom]}" alt="${nom}"></td>
+<td>${nom}</td>
+<td>
+<select onchange="changerStatut('${nom}','${date}',this.value)" ${absencesCount[nom]>=30 ? "disabled":""}>
+<option value="" ${statut==""?"selected":""}>--</option>
+<option value="Présent" ${statut=="Présent"?"selected":""}>Présent</option>
+<option value="Absent" ${statut=="Absent"?"selected":""}>Absent</option>
+</select>
+</td>
+<td>${absencesCount[nom]}</td>
+<td>${statutGroupe}</td>
+<td>
+<button onclick="modifierNom('${nom}')">Modifier</button>
+<button onclick="supprimerMembre('${nom}')">Supprimer</button>
+</td>
+</tr>`;
+  });
+}
+
+// Historique
+function actualiserDropdownConsult(){
+  let sel = document.getElementById("membre_consult");
+  sel.innerHTML = '<option value="">-- Choisir un membre --</option>';
+  membres.forEach(m=>{ sel.innerHTML += `<option value="${m}">${m}</option>`; });
+}
+
+function consulterHistorique(){
+  let nom = document.getElementById("membre_consult").value;
+  if(!nom){ alert("Choisir un membre!"); return; }
+  let data = presences[nom];
+  if(!data){ document.getElementById("historique").innerHTML="Aucune donnée."; return; }
+  let html = `<h4>Historique de ${nom}</h4>
+<table>
+<tr><th>Date</th><th>Statut</th></tr>`;
+  Object.keys(data).sort().forEach(d=>{
+    let statut = data[d] || "Non marqué";
+    let classe = statut=="Présent" ? "present" : statut=="Absent" ? "absent" : "";
+    html += `<tr class="${classe}"><td>${d}</td><td>${statut}</td></tr>`;
+  });
+  html += `</table><p>Nombre d'absences: ${absencesCount[nom]}</p>`;
+  html += `<p>Statut du membre: ${absencesCount[nom]>=30?"Limogé":"Actif"}</p>`;
+  document.getElementById("historique").innerHTML = html;
+}
+
+// Initialisation
+afficherTableau();
+actualiserDropdownConsult();
+</script>
+
+</body>
+</html>
